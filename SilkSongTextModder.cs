@@ -1,7 +1,9 @@
 using BepInEx;
+using BepInEx.Configuration;
 using BepInEx.Logging;
 using HarmonyLib;
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
@@ -11,178 +13,151 @@ using UnityEngine.SceneManagement;
 
 namespace SilkSongTextModder;
 
-[BepInPlugin(PluginInfo.PLUGIN_GUID, PluginInfo.PLUGIN_NAME, PluginInfo.PLUGIN_VERSION)]
+[BepInPlugin(MyPluginInfo.PLUGIN_GUID, MyPluginInfo.PLUGIN_NAME, MyPluginInfo.PLUGIN_VERSION)]
+[BepInDependency(I18nCompatibility.PluginId, BepInDependency.DependencyFlags.SoftDependency)]
 public class TextModderPlugin : BaseUnityPlugin
 {
-    internal static ManualLogSource TextModderLogger = new ManualLogSource("TextModder");
+    internal static readonly ManualLogSource TextModderLogger = new ManualLogSource(MyPluginInfo.PLUGIN_NAME);
     private static readonly string ModDir = Path.Combine(Application.dataPath, "Mods", "TextModder");
-
-    private static bool _patched;
+    private static FieldInfo? _entrySheetsField;
+    private static TextModderPlugin? _instance;
+    private ConfigEntry<bool>? _exportTextSheets;
+    private Coroutine? _pendingExport;
 
     private void Awake()
     {
-        if (!Directory.Exists(ModDir)) Directory.CreateDirectory(ModDir);
-
         BepInEx.Logging.Logger.Sources.Add(TextModderLogger);
+        _instance = this;
+        _exportTextSheets = Config.Bind("Export", "ExportTextSheets", false,
+            "Write the active language's text sheets to BepInEx/TextModderExports when localization loads.");
+        try
+        {
+            Directory.CreateDirectory(ModDir);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            TextModderLogger.LogWarning($"Could not create the local override directory '{ModDir}'. {exception.Message}");
+        }
+
         SceneManager.sceneLoaded += OnSceneLoaded;
     }
 
-    private static void OnSceneLoaded(UnityEngine.SceneManagement.Scene scene, UnityEngine.SceneManagement.LoadSceneMode loadSceneMode)
+    private static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
     {
-        if (_patched) return;
+        // Wait for Unity before patching localization once.
+        SceneManager.sceneLoaded -= OnSceneLoaded;
         DoPatch();
     }
 
     private static void DoPatch()
     {
-        var harmony = new Harmony(PluginInfo.PLUGIN_GUID);
-        harmony.PatchAll();
-        _patched = true;
-        TextModderLogger.LogInfo("Harmony patching complete");
+        try
+        {
+            // Check patch compatibility.
+            var target = AccessTools.Method(typeof(Language), "DoSwitch", [typeof(LanguageCode)]);
+            var field = typeof(Language).GetField("_currentEntrySheets", BindingFlags.NonPublic | BindingFlags.Static);
+            if (target is null || target.ReturnType != typeof(void) || !target.IsStatic ||
+                field?.FieldType != typeof(Dictionary<string, Dictionary<string, string>>))
+            {
+                TextModderLogger.LogError("This Silksong build has an incompatible localization API. Text overrides are disabled.");
+                return;
+            }
+
+            // Cache the field for later language switches.
+            _entrySheetsField = field;
+            var harmony = new Harmony(MyPluginInfo.PLUGIN_GUID);
+            I18nCompatibility.TryPatch(harmony);
+            var postfix = new HarmonyMethod(typeof(TextModderPlugin), nameof(ApplyOverrides))
+            {
+                after = [I18nCompatibility.PluginId]
+            };
+            harmony.Patch(target, postfix: postfix,
+                prefix: I18nCompatibility.Enabled ? new HarmonyMethod(typeof(I18nCompatibility), nameof(I18nCompatibility.BeginLanguageSwitch)) : null,
+                finalizer: I18nCompatibility.Enabled ? new HarmonyMethod(typeof(I18nCompatibility), nameof(I18nCompatibility.EndLanguageSwitch)) : null);
+            TextModderLogger.LogInfo("Harmony patching complete");
+        }
+        catch (Exception exception)
+        {
+            TextModderLogger.LogError($"Could not patch Silksong localization. Text overrides are disabled. {exception.Message}");
+        }
     }
 
-    [HarmonyPatch]
-    class Patch_Language_DoSwitch
+    private static void ApplyOverrides(LanguageCode __0)
     {
-
-        static MethodBase TargetMethod()
+        // Harmony passes the newly selected language as __0.
+        // The game has already rebuilt its sheets.
+        if (GetCurrentSheets() is not { } currentSheets)
         {
-            return AccessTools.Method(typeof(Language), "DoSwitch", [typeof(LanguageCode)]);
+            TextModderLogger.LogWarning("Silksong did not initialize its localization sheets. Skipping text overrides.");
+            return;
         }
 
-        static void Postfix()
+        string language = __0.ToString();
+        var overrides = TextOverrideLoader.Load(language, ModDir);
+        if (I18nCompatibility.Enabled)
         {
-            // Language -> sheet -> entryId -> value
-            // A little gross I'm aware
-            Dictionary<LanguageCode, Dictionary<string, Dictionary<string, string>>> customSheetsByLanguage = ReadInCustomText();
-
-            FieldInfo? currentEntrySheetsFieldInfo = typeof(Language).GetField("_currentEntrySheets", BindingFlags.NonPublic | BindingFlags.Static);
-
-            if (currentEntrySheetsFieldInfo == null)
-            {
-                TextModderLogger.LogError("Failed to find '_currentEntrySheets' field");
-                return;
-            }
-
-            Dictionary<string, Dictionary<string, string>>? currentEntrySheets = currentEntrySheetsFieldInfo?.GetValue(null) as Dictionary<string, Dictionary<string, string>>;
-
-            if (currentEntrySheets == null)
-            {
-                TextModderLogger.LogError("Failed to get value of '_currentEntrySheets'");
-                return;
-            }
-
-            FieldInfo? currentLanguageFieldInfo = typeof(Language).GetField("_currentLanguage", BindingFlags.NonPublic | BindingFlags.Static);
-
-            if (currentLanguageFieldInfo == null)
-            {
-                TextModderLogger.LogError("Failed to find '_currentLanguage' field");
-                return;
-            }
-
-            LanguageCode currentLanguage = currentLanguageFieldInfo.GetValue(null) is LanguageCode ? (LanguageCode)currentLanguageFieldInfo.GetValue(null) : LanguageCode.N;
-
-            if (!customSheetsByLanguage.ContainsKey(currentLanguage))
-            {
-                TextModderLogger.LogWarning("There is no custom text for the game's current language code: '" + currentLanguage + "'");
-                return;
-            }
-
-            // Copy each custom value into the game's text data
-            foreach (var sheet in customSheetsByLanguage[currentLanguage])
-            {
-                if (!currentEntrySheets.ContainsKey(sheet.Key))
-                {
-                    currentEntrySheets.Add(sheet.Key, sheet.Value);
-                }
-                foreach (var entry in sheet.Value)
-                {
-                    currentEntrySheets[sheet.Key][entry.Key] = entry.Value;
-                }
-            }
-
-            currentEntrySheetsFieldInfo.SetValue(null, currentEntrySheets);
-
-            TextModderLogger.LogInfo("Replaced all text entries");
+            // I18N can use a language different from the one used by the game.
+            string modLanguage = I18nCompatibility.GetLanguage(language);
+            var modOverrides = modLanguage == language ? overrides : TextOverrideLoader.Load(modLanguage, ModDir);
+            I18nCompatibility.ApplyModOverrides(currentSheets, modOverrides, modLanguage);
         }
 
-        static Dictionary<LanguageCode, Dictionary<string, Dictionary<string, string>>> ReadInCustomText()
+        int entryCount = 0;
+        int sheetCount = 0;
+        // Merge into the live sheets so unrelated entries stay available.
+        foreach (var sheet in overrides)
         {
-            // Read from bepinex plugin dirs first
-            var returnDict = new Dictionary<LanguageCode, Dictionary<string, Dictionary<string, string>>>();
-            string pluginRoot = BepInEx.Paths.PluginPath;
-            if (Directory.Exists(pluginRoot))
-            {
-                TextModderLogger.LogDebug($"BepInEx plugin directory found at: {pluginRoot}");
-                TextModderLogger.LogDebug("PluginRoot (recursive):\n" +
-                    string.Join("\n", Directory.EnumerateFileSystemEntries(BepInEx.Paths.PluginPath, "*", SearchOption.AllDirectories)));
+            if (I18nCompatibility.Enabled && I18nCompatibility.IsModSheet(sheet.Key)) continue;
 
-                foreach (var dir in Directory.GetDirectories(pluginRoot))
-                {
-                    var textModderFile = Path.Combine(dir, "TextModder");
-                    if (!File.Exists(textModderFile)) continue;
-                    
-                    TextModderLogger.LogDebug($"Found TextModder Directory: {dir}");
-
-                    foreach (var file in Directory.GetFiles(dir, "*.txt", SearchOption.AllDirectories))
-                    {
-                        TextModderLogger.LogInfo($"Reading Text From File: {file}");
-                        foreach (var line in File.ReadAllLines(file))
-                            DeserializeCustomTextLine(line, returnDict);
-                    }
-                }
-            }
-            else
+            sheetCount++;
+            entryCount += sheet.Value.Count;
+            // A new sheet already contains all its entries.
+            if (!currentSheets.TryGetValue(sheet.Key, out var currentSheet))
             {
-                TextModderLogger.LogError("No BepInEx plugin directory found.");
+                currentSheets.Add(sheet.Key, sheet.Value);
+                continue;
             }
 
-            // Now read from the main ModDir (overrides)
-            foreach (var filePath in Directory.GetFiles(ModDir))
-                {
-                    TextModderLogger.LogInfo($"Reading Text From File: {filePath}");
-                    foreach (var line in File.ReadAllLines(filePath))
-                    {
-                        DeserializeCustomTextLine(line, returnDict);
-                    }
-                }
-
-            return returnDict;
+            foreach (var entry in sheet.Value)
+            {
+                currentSheet[entry.Key] = entry.Value;
+            }
         }
 
-        static void DeserializeCustomTextLine(string lineToDeserialize, Dictionary<LanguageCode, Dictionary<string, Dictionary<string, string>>> dictToAddTo)
+        TextModderLogger.LogInfo($"Applied {entryCount} text overrides in {sheetCount} sheets for {language}.");
+        _instance?.QueueExport(language);
+    }
+
+    internal static Dictionary<string, Dictionary<string, string>>? GetCurrentSheets() =>
+        _entrySheetsField?.GetValue(null) as Dictionary<string, Dictionary<string, string>>;
+
+    internal static void ReloadI18nOverrides()
+    {
+        if (GetCurrentSheets() is not { } currentSheets) return;
+
+        string gameLanguage = Language.CurrentLanguage().ToString();
+        string modLanguage = I18nCompatibility.GetLanguage(gameLanguage);
+        I18nCompatibility.ApplyModOverrides(currentSheets, TextOverrideLoader.Load(modLanguage, ModDir), modLanguage);
+        _instance?.QueueExport(gameLanguage);
+    }
+
+    private void QueueExport(string language)
+    {
+        if (_exportTextSheets?.Value != true) return;
+        // Keep only the latest pending export when languages change quickly.
+        if (_pendingExport != null) StopCoroutine(_pendingExport);
+        _pendingExport = StartCoroutine(ExportAfterReload(language));
+    }
+
+    private IEnumerator ExportAfterReload(string language)
+    {
+        // Let other language patches finish first.
+        yield return null;
+        _pendingExport = null;
+        if (_exportTextSheets?.Value == true && Language.CurrentLanguage().ToString() == language &&
+            GetCurrentSheets() is { } sheets)
         {
-            TextModderLogger.LogDebug(lineToDeserialize);
-
-            if (string.IsNullOrWhiteSpace(lineToDeserialize)) return;
-
-            // Split into four parts
-            var parts = lineToDeserialize.Split(new[] { '>' }, 4); // limit to 4 parts in case the value contains colons
-            if (parts.Length != 4)
-            {
-                TextModderLogger.LogWarning($"Invalid format: {lineToDeserialize}");
-                return;
-            }
-
-            // Parse language code
-            if (!Enum.TryParse(parts[0], out LanguageCode langCode))
-            {
-                TextModderLogger.LogWarning($"Unknown language code: {parts[0]}");
-                return;
-            }
-
-            string topKey = parts[1];
-            string subKey = parts[2];
-            string value = parts[3];
-
-            if (!dictToAddTo.ContainsKey(langCode))
-                dictToAddTo[langCode] = new Dictionary<string, Dictionary<string, string>>();
-
-            if (!dictToAddTo[langCode].ContainsKey(topKey))
-                dictToAddTo[langCode][topKey] = new Dictionary<string, string>();
-
-            // Add or update the value
-            dictToAddTo[langCode][topKey][subKey] = value;
+            XmlTextSheets.Export(language, sheets);
         }
     }
 }
