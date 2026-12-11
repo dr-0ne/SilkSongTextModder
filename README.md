@@ -2,61 +2,94 @@
 
 A mod that allows editing, overriding, and creation of new text items of Silksong's internal data. This can be used to change dialogue, names, tutorial text, menu items, etc.
 
-**[Original Mod](https://www.nexusmods.com/hollowknightsilksong/mods/381)**  
-[Source Code](https://github.com/KyleNeubarth/SilkSongTextModder)  
-[Text Asset Decrypter](https://github.com/KyleNeubarth/SilkSongTextAssetDecrypter) (Simple program to help you view Silksong's ingame text)
+[Original mod](https://www.nexusmods.com/hollowknightsilksong/mods/381) | [Upstream source](https://github.com/KyleNeubarth/SilkSongTextModder)
 
 ## FAQ
 
-### How do I modify text using this mod?
+### How do I change text in my game?
 
-This mod reads text in files located in **"\Hollow Knight Silksong\Hollow Knight Silksong_Data\Mods\TextModder"**.  
-These files have a precise format where you specify the localization language code, Sheet ID, Entry ID, and finally text value. All values are seperated by ">".
-For example, a file with this line of text will override the main menu's quit button text (normally "Quit Game") with "Give Up". Note that this will only apply to the "EN" language code. You could put this line in **"\Hollow Knight Silksong\Hollow Knight Silksong_Data\Mods\TextModder\giveuptest.txt"** and it will apply the next time you start the game.  
-`EN>MainMenu>MAIN_QUIT>Give Up`
+1. Open `Hollow Knight Silksong_Data/Mods/TextModder/` inside the game folder. Thiss mod creates this folder on its first launch as well.
+2. Next create a text file and call it whatever you want, for example `giveuptest.txt`.
+3. Place the following text inside this newly created file: `EN>MainMenu>MAIN_QUIT>Give Up`.
+4. Restart the game or switch languages and then return to English. The main menu's **Quit Game** button should read **Give Up** in English.
 
-### Where can I find the "sheet" and "entry"?
+Each line follows `LANGUAGE>SHEET>ENTRY>TEXT`. Use a language code supported by Silksong, such as `EN` or `DE`. The sheet and entry IDs must be present. End a line with `>` to clear the text. Any further `>` characters are part of the replacement.
 
-In order to figure out which "sheet" and "entry" the text you want to modify lives, you must inspect the existing game's TextAssets. See further instructions below or check out the [DecryptedTextSheets](https://www.nexusmods.com/hollowknightsilksong/mods/381?tab=files) from the original or the **new ones** I made and uploaded on [GitHub](https://github.com/dr-0ne/SilkSongTextModder/tree/1fa162c243c850f521d1288b3e245d4af6b2ad66/DecryptedTextSheets).
+### How do I extract existing text from the game for reference?
 
-### Are there mod ready txt files of the xml files anywhere?
+1. Launch the game once to create `BepInEx/config/TextModder.cfg`.
+2. Set `ExportTextSheets = true` under `[Export]` in that file and restart the game.
+3. Open `BepInEx/TextModderExports/<language>.xml` to look up sheet names, entry IDs, and their current text. Switch the in-game language to export another language.
 
-No. But there is a python script in the git repository that converts the xml files into working txt ones.  
-To use it just drag the xml files onto the .py file (just like dragging files into a folder) and it will spit out the txt version of the file. Just remember that the xmls have to have the original names for the script to work correctly.
+The export includes applied TextModder overrides and any mod entries already in the game's shared localization tables when the snapshot is taken. Each language load refreshes that language's export, so copy the XML out of the export folder before editing it. To reuse an export as an override, copy it into the override folder and keep the entries you want to change.
 
-You can download the script from [here](https://github.com/dr-0ne/SilkSongTextModder/blob/5918b1513f48c8813968d6725258aa9b8ec58037/sheet_parser.py) by pressing the *download raw button* <img src="https://files.catbox.moe/cflc80.png" alt="icon" height="24">
+### Can I use XML files directly?
 
-### Can I use this to mod text in other mods?
+Absolootly! Put `.xml` and `.txt` files side by side in the same override folder. XML is useful for multiline text, exact whitespace, and blank values. For example, save this as `giveuptest.xml` to make the same change as the TXT example.
 
-It is also possible to add new sheets and entries which the vanilla game does not use. You may be able to use these for modded content, but I haven't been able to test any of that. Good luck!
-
-### How to I make a new mod using this?
-
-1. Create the text file the same way you would do it normally for this mod.  
-2. Then create the mod itself with all the necessery files and place the text file into your mod folder (same folder as where you would normally place your `manifest.json` file)  
-3. And lastly add a file into the same folder as the txt file and call it "`TextModder`". **This file has to be called exactly that!** No lower case letters no extansions, just "`TextModder`".
-
-## How do I extract existing text from the game for reference?
-
-Internally, Silksong keeps localized text in large XML tables called "sheets". Sheets are arbitrary groupings of text that the developers thought was helpful for organization (EN_Song contains all the text for needolin NPC sing along music, for example). These sheets are TextAssets stored in the resources assetbundle (**"\Hollow Knight Silksong\Hollow Knight Silksong_Data\resource.assets"**). I used [AssetRipper](https://github.com/AssetRipper/AssetRipper) to decompile the AssetBundle and view the contents.
-
-**Note:** If using AssetRipper remember to specify the Unity Version in it's settings. Silksong is using Unity "6000.0.50f1", which can be found by looking at the properties of the executable.
-
-Sheets have some laughable code obfuscation function which they are run through. Via decompiling Silksong's "Assembly.CSharp.dll" with [Dnspy](https://github.com/dnSpy/dnSpy) I found the obfuscation function which is pasted below.
-```csharp
-Decryption Functionpublic static byte[] Decrypt(byte[] encryptedBytes)
-{
-  byte[] result;
-  using (RijndaelManaged rijndaelManaged = new RijndaelManaged
-{
- Key = _keyArray,
- Mode = CipherMode.ECB,
- Padding = PaddingMode.PKCS7
-})
-  {
-result = rijndaelManaged.CreateDecryptor().TransformFinalBlock(encryptedBytes, 0, encryptedBytes.Length);
-  }
-  return result;
-}
-private static readonly byte[] _keyArray = Encoding.UTF8.GetBytes("UKu52ePUBwetZ9wNX88o54dnfKRu0T1l"); 
+```xml
+<textmodder language="EN">
+  <sheet name="MainMenu">
+    <entry name="MAIN_QUIT">Give Up</entry>
+  </sheet>
+</textmodder>
 ```
+
+Add more `<sheet>` or `<entry>` elements as needed. For a single sheet, use `<entries language="EN" sheet="MainMenu">` as the root, or name a well-formed file with an `<entries>` root `EN_MainMenu.xml`. For game markup inside an entry, use an XML escape such as `&lt;br&gt;` or wrap the text in CDATA.
+
+<details>
+<summary><b>Advanced extraction from the game files</b></summary>  
+<br>
+
+Use this method to inspect original text assets directly. Silksong stores localized sheets as Unity TextAssets in `Hollow Knight Silksong_Data/resources.assets`. For example, `EN_Song` contains English text for Needolin songs.
+
+1. Open the asset file in AssetRipper. If AssetRipper asks for a Unity version, use the version shown in the properties of your installed game executable.
+2. Export the TextAssets for the language and sheets you want. Decode them with the Text Asset Decrypter. The original implementation was identified by inspecting `Assembly-CSharp.dll` with dnSpy.
+
+
+
+The original decoding routine uses Rijndael in ECB mode with PKCS#7 padding.
+
+```csharp
+private static readonly byte[] _keyArray =
+    Encoding.UTF8.GetBytes("UKu52ePUBwetZ9wNX88o54dnfKRu0T1l");
+
+public static byte[] Decrypt(byte[] encryptedBytes)
+{
+    using (var cipher = new RijndaelManaged
+    {
+        Key = _keyArray,
+        Mode = CipherMode.ECB,
+        Padding = PaddingMode.PKCS7
+    })
+    {
+        return cipher.CreateDecryptor().TransformFinalBlock(encryptedBytes, 0, encryptedBytes.Length);
+    }
+}
+```
+
+Some files in `DecryptedTextSheets` contain raw game markup. Escape it or wrap the replacement in CDATA before importing those sheets as XML. To convert a single-sheet XML file to TXT, drag it onto `sheet_parser.py` with Python installed or run `python sheet_parser.py EN_MainMenu.xml`. Keep the original `LANGUAGE_SHEET.xml` filename so the script can infer the language and sheet. It writes the TXT beside the XML. Use XML directly for multiline values or full in-game exports. [Python XML-to-TXT converter](https://github.com/dr-0ne/SilkSongTextModder/blob/5918b1513f48c8813968d6725258aa9b8ec58037/sheet_parser.py)
+
+[AssetRipper](https://github.com/AssetRipper/AssetRipper) | [Text Asset Decrypter](https://github.com/KyleNeubarth/SilkSongTextAssetDecrypter) | [dnSpy](https://github.com/dnSpy/dnSpy)
+
+</details>
+
+### How do I package a text mod for other players?
+
+1. Create a `.txt` or `.xml` override file the same way you would for your own game.
+2. Put the override file at the root of your mod ZIP, beside `manifest.json`.
+3. Add a file named exactly `TextModder` in that same folder, with no file extension. It can be empty.
+
+If you publish on Thunderstore, list Text Modder as a dependency in `manifest.json`.
+
+If several files target the same entry in the same language, the last loaded value wins. Text Modder sorts paths within each folder and loads personal overrides from `Hollow Knight Silksong_Data/Mods/TextModder/` after plugin overrides.
+
+### Can I override text added by another mod?
+
+Yes, if the mod puts its text in Silksong's shared localization tables. Use the same language, sheet, and entry IDs as the other mod. You can also define new sheets and entries for a mod to look up by those IDs.
+
+### How do I override text loaded by I18N?
+
+With I18N installed, use `Mods.<plugin ID>` as the sheet name and the entry ID from the mod's `languages` JSON files. For example, `EN>Mods.Example.Mod>ITEM_NAME>New item name` changes the English text for `ITEM_NAME`. XML overrides use the same sheet and entry IDs. [I18N on Thunderstore](https://thunderstore.io/c/hollow-knight-silksong/p/silksong_modding/I18N/)
+
+I18N mod sheets follow I18N's language setting. Game sheets follow Silksong's selected language. Local overrides still take precedence, and XML exports include the resulting mod sheets.
