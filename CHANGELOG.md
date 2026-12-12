@@ -1,0 +1,33 @@
+# Changelog
+
+This file tracks notable changes to Silksong Text Modder. It follows
+[Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/).
+
+## [Unreleased]
+
+## 2.0.1 - 2026-12-12
+
+### Added
+
+- Added a changelog to document updates to the mod.
+
+### Changed
+
+- Made minor updates to the mod's metadata.
+
+## [2.0.0] - 2026-12-12
+
+### Added
+
+- Added XML text overrides alongside the existing TXT format. XML supports multiline text, exact whitespace, and empty replacements.
+- Added an optional in-game export of the active language's text sheets to XML, including applied overrides and mod text already loaded into Silksong's localization tables.
+- Added optional I18N compatibility so TXT and XML files can override text from mods that use I18N.
+
+### Changed
+
+- Made override order predictable when several files edit the same entry. Personal overrides take priority over overrides shipped by other mods.
+- Added clearer warnings for malformed overrides and language codes Silksong does not support.
+- Refactored much of the mod to improve stability and modestly reduce its performance impact.
+
+[Unreleased]: https://github.com/dr-0ne/SilkSongTextModder/compare/f57826e...main
+[2.0.0]: https://github.com/dr-0ne/SilkSongTextModder/compare/0388e6e...f57826e
