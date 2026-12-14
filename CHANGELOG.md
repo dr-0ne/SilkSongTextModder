@@ -5,7 +5,13 @@ This file tracks notable changes to Silksong Text Modder. It follows
 
 ## [Unreleased]
 
-## 2.0.1 - 2026-12-12
+## [2.0.2] - 2026-12-14
+
+### Fixed
+
+- Fixed metadata and corrected the changelog.
+
+## [2.0.1] - 2026-12-12
 
 ### Added
 
@@ -29,5 +35,8 @@ This file tracks notable changes to Silksong Text Modder. It follows
 - Added clearer warnings for malformed overrides and language codes Silksong does not support.
 - Refactored much of the mod to improve stability and modestly reduce its performance impact.
 
-[Unreleased]: https://github.com/dr-0ne/SilkSongTextModder/compare/f57826e...main
+[//]: # "This is a comment and won't be visasble outside editing! If there aren't any unreleased changes set [Unreleased]: https://github.com/ to [Unreleased]::"
+[Unreleased]::
+[2.0.2]: https://github.com/dr-0ne/SilkSongTextModder/compare/d08bcaf...main
+[2.0.1]: https://github.com/dr-0ne/SilkSongTextModder/compare/f57826e...d08bcaf
 [2.0.0]: https://github.com/dr-0ne/SilkSongTextModder/compare/0388e6e...f57826e
